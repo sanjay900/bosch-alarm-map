@@ -11,8 +11,6 @@ async def main():
     ssl_context.check_hostname = False
     ssl_context.verify_mode = ssl.CERT_NONE
     async with ClientSession(connector=TCPConnector(ssl=ssl_context)) as session:
-        panel = Panel("https://192.168.0.163", "Digiflex", "Digiflex01", session)
+        panel = Panel("http://192.168.0.163", "Digiflex", "Digiflex01", session)
         await panel.load()
-        # async for event in panel.subscribe(10, 50, [SubscriptionProperties(["*"],[SubscriptionEventType.CREATED])]):
-        #     print(event)
 asyncio.run(main())

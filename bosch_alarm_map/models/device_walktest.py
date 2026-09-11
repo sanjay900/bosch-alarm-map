@@ -27,7 +27,7 @@ class DeviceWalktest(str, Enum):
     """
     allowed enum values
     """
-    NONE = 'None'
+    NONE = 'NONE'
     STARTED = 'STARTED'
     SUCCESS = 'SUCCESS'
 
