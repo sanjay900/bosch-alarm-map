@@ -28,9 +28,9 @@ class OutputList(BaseModel):
     """
     OutputList
     """ # noqa: E501
-    type: Optional[List[StrictStr]] = Field(default=None, description="Fixed type identifier", alias="@type")
-    var_self: Optional[StrictStr] = Field(default=None, description="Link to the current resource", alias="@self")
-    list: Optional[List[Output]] = Field(default=None, description="List of all outputs")
+    type: List[StrictStr] = Field(..., description="Fixed type identifier", alias="@type")
+    var_self: StrictStr = Field(..., description="Link to the current resource", alias="@self")
+    list: List[Output] = Field(..., description="List of all outputs")
     __properties: ClassVar[List[str]] = ["@type", "@self", "list"]
 
     model_config = ConfigDict(
@@ -50,7 +50,7 @@ class OutputList(BaseModel):
         return json.dumps(self.to_dict())
 
     @classmethod
-    def from_json(cls, json_str: str) -> Optional[Self]:
+    def from_json(cls, json_str: str) -> Self:
         """Create an instance of OutputList from a JSON string"""
         return cls.from_dict(json.loads(json_str))
 
@@ -82,10 +82,10 @@ class OutputList(BaseModel):
         return _dict
 
     @classmethod
-    def from_dict(cls, obj: Optional[Dict[str, Any]]) -> Optional[Self]:
+    def from_dict(cls, obj: Dict[str, Any]) -> Self:
         """Create an instance of OutputList from a dict"""
         if obj is None:
-            return None
+            raise ValueError("Cannot create OutputList from None")
 
         if not isinstance(obj, dict):
             return cls.model_validate(obj)

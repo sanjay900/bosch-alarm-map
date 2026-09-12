@@ -28,9 +28,9 @@ class PointList(BaseModel):
     """
     PointList
     """ # noqa: E501
-    type: Optional[List[StrictStr]] = Field(default=None, description="Fixed type identifier", alias="@type")
-    var_self: Optional[StrictStr] = Field(default=None, description="Link to the current resource", alias="@self")
-    list: Optional[List[Point]] = Field(default=None, description="List of all points")
+    type: List[StrictStr] = Field(..., description="Fixed type identifier", alias="@type")
+    var_self: StrictStr = Field(..., description="Link to the current resource", alias="@self")
+    list: List[Point] = Field(..., description="List of all points")
     __properties: ClassVar[List[str]] = ["@type", "@self", "list"]
 
     model_config = ConfigDict(
@@ -50,7 +50,7 @@ class PointList(BaseModel):
         return json.dumps(self.to_dict())
 
     @classmethod
-    def from_json(cls, json_str: str) -> Optional[Self]:
+    def from_json(cls, json_str: str) -> Self:
         """Create an instance of PointList from a JSON string"""
         return cls.from_dict(json.loads(json_str))
 
@@ -82,10 +82,10 @@ class PointList(BaseModel):
         return _dict
 
     @classmethod
-    def from_dict(cls, obj: Optional[Dict[str, Any]]) -> Optional[Self]:
+    def from_dict(cls, obj: Dict[str, Any]) -> Self:
         """Create an instance of PointList from a dict"""
         if obj is None:
-            return None
+            raise ValueError("Cannot create PointList from None")
 
         if not isinstance(obj, dict):
             return cls.model_validate(obj)

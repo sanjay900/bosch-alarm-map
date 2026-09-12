@@ -32,25 +32,25 @@ class Point(BaseModel):
     """  # noqa: E501
 
     _status_observer: Observable = Observable()
-    type: Optional[List[StrictStr]] = Field(
-        default=None, description="Fixed type identifier", alias="@type"
+    type: List[StrictStr] = Field(
+        ..., description="Fixed type identifier", alias="@type"
     )
-    var_self: Optional[StrictStr] = Field(
-        default=None, description="Link to the current resource", alias="@self"
+    var_self: StrictStr = Field(
+        ..., description="Link to the current resource", alias="@self"
     )
-    name: Optional[StrictStr] = Field(default=None, description="Name", alias="name")
-    op_state: Optional[DeviceOpState] = Field(default=None, alias="opState")
-    enabled: Optional[StrictBool] = Field(
-        default=None,
+    name: StrictStr = Field(..., description="Name", alias="name")
+    op_state: DeviceOpState = Field(..., alias="opState")
+    enabled: StrictBool = Field(
+        ...,
         description="True if device is currently enabled, otherwise false.",
     )
-    walktest: Optional[DeviceWalktest] = None
-    incs: Optional[List[StrictStr]] = Field(
-        default=None,
+    walktest: DeviceWalktest = Field(..., alias="walktest")
+    incs: List[StrictStr] = Field(
+        ...,
         description="A list of incidents that relate to this device. In case the opState is MALFUNCTION the incident will give more detailed information about the error condition the device is in.",
     )
-    active: Optional[StrictBool] = Field(
-        default=None, description="True if point is active"
+    active: StrictBool = Field(
+        ..., description="True if point is active"
     )
     __properties: ClassVar[List[str]] = [
         "@type",
@@ -83,7 +83,7 @@ class Point(BaseModel):
         return json.dumps(self.to_dict())
 
     @classmethod
-    def from_json(cls, json_str: str) -> Optional[Self]:
+    def from_json(cls, json_str: str) -> Self:
         """Create an instance of Point from a JSON string"""
         return cls.from_dict(json.loads(json_str))
 
@@ -107,10 +107,10 @@ class Point(BaseModel):
         return _dict
 
     @classmethod
-    def from_dict(cls, obj: Optional[Dict[str, Any]]) -> Optional[Self]:
+    def from_dict(cls, obj: Dict[str, Any]) -> Self:
         """Create an instance of Point from a dict"""
         if obj is None:
-            return None
+            raise ValueError("Cannot create Point from None")
 
         if not isinstance(obj, dict):
             return cls.model_validate(obj)
@@ -123,7 +123,7 @@ class Point(BaseModel):
                 "opState": obj.get("opState"),
                 "enabled": obj.get("enabled"),
                 "walktest": obj.get("walktest"),
-                "incs": obj.get("incs"),
+                "incs": obj.get("inc"),
                 "active": obj.get("active"),
             }
         )

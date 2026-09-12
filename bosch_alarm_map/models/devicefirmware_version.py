@@ -27,7 +27,7 @@ class DevicefirmwareVersion(BaseModel):
     """
     DevicefirmwareVersion
     """ # noqa: E501
-    firmware_version: Optional[StrictStr] = Field(default=None, description="Firmware version of a DEModule, Keypad, Power Supply or LSNGateway in format MAJOR.MINOR.MICRO", alias="firmwareVersion")
+    firmware_version: StrictStr = Field(..., description="Firmware version of a DEModule, Keypad, Power Supply or LSNGateway in format MAJOR.MINOR.MICRO", alias="firmwareVersion")
     __properties: ClassVar[List[str]] = ["firmwareVersion"]
 
     model_config = ConfigDict(
@@ -47,7 +47,7 @@ class DevicefirmwareVersion(BaseModel):
         return json.dumps(self.to_dict())
 
     @classmethod
-    def from_json(cls, json_str: str) -> Optional[Self]:
+    def from_json(cls, json_str: str) -> Self:
         """Create an instance of DevicefirmwareVersion from a JSON string"""
         return cls.from_dict(json.loads(json_str))
 
@@ -72,10 +72,10 @@ class DevicefirmwareVersion(BaseModel):
         return _dict
 
     @classmethod
-    def from_dict(cls, obj: Optional[Dict[str, Any]]) -> Optional[Self]:
+    def from_dict(cls, obj: Dict[str, Any]) -> Self:
         """Create an instance of DevicefirmwareVersion from a dict"""
         if obj is None:
-            return None
+            raise ValueError("Cannot create DevicefirmwareVersion from None")
 
         if not isinstance(obj, dict):
             return cls.model_validate(obj)

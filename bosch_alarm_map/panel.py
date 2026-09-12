@@ -39,10 +39,9 @@ class Panel:
         self.host = host
         self.session = session
         self.modelName = None
-        self.areas: dict[int, Area] = dict()
-        self.points: dict[int, Point] = dict()
-        self.outputs: dict[int, Output] = dict()
-        self.devices: dict[int, Device] = dict()
+        self.areas: dict[int, Area] = {}
+        self.points: dict[int, Point] = {}
+        self.outputs: dict[int, Output] = {}
         self.response: ClientResponse | None = None
         self.connection_status_observer = Observable()
         self.description: Desc | None = None
@@ -71,8 +70,6 @@ class Panel:
         self.description = await self.describe()
         for area in await self._load_areas():
             self.areas[len(self.areas) + 1] = area
-        for device in await self._load_devices():
-            self.devices[len(self.devices) + 1] = device
         for output in await self._load_outputs():
             self.outputs[len(self.outputs) + 1] = output
         for point in await self._load_points():
@@ -80,9 +77,6 @@ class Panel:
 
     async def _load_outputs(self):
         return OutputList.from_dict(await self._get("outputs")).list
-
-    async def _load_devices(self):
-        return DevicesList.from_dict(await self._get("devices")).list
 
     async def _load_areas(self):
         return AreaList.from_dict(await self._get("areas")).list

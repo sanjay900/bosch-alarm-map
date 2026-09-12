@@ -27,7 +27,7 @@ class DeviceFwVersion(BaseModel):
     """
     DeviceFwVersion
     """ # noqa: E501
-    cmd: Optional[StrictStr] = Field(default=None, description="The firmware version command retrieves the version of the firmware running on the device", alias="@cmd")
+    cmd: StrictStr = Field(..., description="The firmware version command retrieves the version of the firmware running on the device", alias="@cmd")
     __properties: ClassVar[List[str]] = ["@cmd"]
 
     @field_validator('cmd')
@@ -57,7 +57,7 @@ class DeviceFwVersion(BaseModel):
         return json.dumps(self.to_dict())
 
     @classmethod
-    def from_json(cls, json_str: str) -> Optional[Self]:
+    def from_json(cls, json_str: str) -> Self:
         """Create an instance of DeviceFwVersion from a JSON string"""
         return cls.from_dict(json.loads(json_str))
 
@@ -82,10 +82,10 @@ class DeviceFwVersion(BaseModel):
         return _dict
 
     @classmethod
-    def from_dict(cls, obj: Optional[Dict[str, Any]]) -> Optional[Self]:
+    def from_dict(cls, obj: Dict[str, Any]) -> Self:
         """Create an instance of DeviceFwVersion from a dict"""
         if obj is None:
-            return None
+            raise ValueError("Cannot create DeviceFwVersion from None")
 
         if not isinstance(obj, dict):
             return cls.model_validate(obj)

@@ -28,9 +28,9 @@ class DevicesList(BaseModel):
     """
     DevicesList
     """ # noqa: E501
-    type: Optional[List[StrictStr]] = Field(default=None, description="Fixed type identifier", alias="@type")
-    var_self: Optional[StrictStr] = Field(default=None, description="Link to the current resource", alias="@self")
-    list: Optional[List[Device]] = Field(default=None, description="List of all devices")
+    type: List[StrictStr] = Field(..., description="Fixed type identifier", alias="@type")
+    var_self: StrictStr = Field(..., description="Link to the current resource", alias="@self")
+    list: List[Device] = Field(..., description="List of all devices")
     __properties: ClassVar[List[str]] = ["@type", "@self", "list"]
 
     model_config = ConfigDict(
@@ -50,7 +50,7 @@ class DevicesList(BaseModel):
         return json.dumps(self.to_dict())
 
     @classmethod
-    def from_json(cls, json_str: str) -> Optional[Self]:
+    def from_json(cls, json_str: str) -> Self:
         """Create an instance of DevicesList from a JSON string"""
         return cls.from_dict(json.loads(json_str))
 
@@ -82,10 +82,10 @@ class DevicesList(BaseModel):
         return _dict
 
     @classmethod
-    def from_dict(cls, obj: Optional[Dict[str, Any]]) -> Optional[Self]:
+    def from_dict(cls, obj: Dict[str, Any]) -> Self:
         """Create an instance of DevicesList from a dict"""
         if obj is None:
-            return None
+            raise ValueError("Cannot create DevicesList from None")
 
         if not isinstance(obj, dict):
             return cls.model_validate(obj)

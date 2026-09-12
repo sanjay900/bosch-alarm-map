@@ -28,9 +28,9 @@ class AreaList(BaseModel):
     """
     AreaList
     """ # noqa: E501
-    type: Optional[List[StrictStr]] = Field(default=None, description="Fixed type identifier", alias="@type")
-    var_self: Optional[StrictStr] = Field(default=None, description="Link to the current resource", alias="@self")
-    list: Optional[List[Area]] = Field(default=None, description="List of all areas")
+    type: List[StrictStr] = Field(..., description="Fixed type identifier", alias="@type")
+    var_self: StrictStr = Field(..., description="Link to the current resource", alias="@self")
+    list: List[Area] = Field(..., description="List of all areas")
     __properties: ClassVar[List[str]] = ["@type", "@self", "list"]
 
     model_config = ConfigDict(
@@ -82,10 +82,10 @@ class AreaList(BaseModel):
         return _dict
 
     @classmethod
-    def from_dict(cls, obj: Optional[Dict[str, Any]]) -> Optional[Self]:
+    def from_dict(cls, obj: Dict[str, Any]) -> Self:
         """Create an instance of AreaList from a dict"""
         if obj is None:
-            return None
+            raise ValueError("Cannot create AreaList from None")
 
         if not isinstance(obj, dict):
             return cls.model_validate(obj)

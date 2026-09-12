@@ -27,7 +27,7 @@ class DeviceEnableDisable(BaseModel):
     """
     DeviceEnableDisable
     """ # noqa: E501
-    cmd: Optional[StrictStr] = Field(default=None, description="This operation initiates enabling/disabling the device", alias="@cmd")
+    cmd: StrictStr = Field(..., description="This operation initiates enabling/disabling the device", alias="@cmd")
     __properties: ClassVar[List[str]] = ["@cmd"]
 
     @field_validator('cmd')
@@ -57,7 +57,7 @@ class DeviceEnableDisable(BaseModel):
         return json.dumps(self.to_dict())
 
     @classmethod
-    def from_json(cls, json_str: str) -> Optional[Self]:
+    def from_json(cls, json_str: str) -> Self:
         """Create an instance of DeviceEnableDisable from a JSON string"""
         return cls.from_dict(json.loads(json_str))
 
@@ -82,10 +82,10 @@ class DeviceEnableDisable(BaseModel):
         return _dict
 
     @classmethod
-    def from_dict(cls, obj: Optional[Dict[str, Any]]) -> Optional[Self]:
+    def from_dict(cls, obj: Dict[str, Any]) -> Self:
         """Create an instance of DeviceEnableDisable from a dict"""
         if obj is None:
-            return None
+            raise ValueError("Cannot create DeviceEnableDisable from None")
 
         if not isinstance(obj, dict):
             return cls.model_validate(obj)

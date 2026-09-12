@@ -27,7 +27,7 @@ class DeviceBypassUnbypass(BaseModel):
     """
     DeviceBypassUnbypass
     """ # noqa: E501
-    cmd: Optional[StrictStr] = Field(default=None, description="This operation initiates bypassing/unbypassing the device.  Bypassing a device will mean that only non-bypassable incidents will be generated from the device. Usually it is used to allow arming of an area even if the device is not normal e.g. an open window. ", alias="@cmd")
+    cmd: StrictStr = Field(..., description="This operation initiates bypassing/unbypassing the device.  Bypassing a device will mean that only non-bypassable incidents will be generated from the device. Usually it is used to allow arming of an area even if the device is not normal e.g. an open window. ", alias="@cmd")
     __properties: ClassVar[List[str]] = ["@cmd"]
 
     @field_validator('cmd')
@@ -57,7 +57,7 @@ class DeviceBypassUnbypass(BaseModel):
         return json.dumps(self.to_dict())
 
     @classmethod
-    def from_json(cls, json_str: str) -> Optional[Self]:
+    def from_json(cls, json_str: str) -> Self:
         """Create an instance of DeviceBypassUnbypass from a JSON string"""
         return cls.from_dict(json.loads(json_str))
 
@@ -82,10 +82,10 @@ class DeviceBypassUnbypass(BaseModel):
         return _dict
 
     @classmethod
-    def from_dict(cls, obj: Optional[Dict[str, Any]]) -> Optional[Self]:
+    def from_dict(cls, obj: Dict[str, Any]) -> Self:
         """Create an instance of DeviceBypassUnbypass from a dict"""
         if obj is None:
-            return None
+            raise ValueError("Cannot create DeviceBypassUnbypass from None")
 
         if not isinstance(obj, dict):
             return cls.model_validate(obj)

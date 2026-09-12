@@ -30,20 +30,20 @@ class Device(BaseModel):
     """
     Device
     """ # noqa: E501
-    type: Optional[List[StrictStr]] = Field(default=None, description="Fixed type identifier", alias="@type")
-    var_self: Optional[StrictStr] = Field(default=None, description="Link to the current resource", alias="@self")
-    op_state: Optional[DeviceOpState] = Field(default=None, alias="opState")
-    incs: Optional[List[StrictStr]] = Field(default=None, description="A list of incidents that relate to this device. In case the opState is MALFUNCTION the incident will give more detailed information about the error condition the device is in.")
-    enabled: Optional[StrictBool] = Field(default=None, description="True if device is currently enabled, otherwise false.")
-    active: Optional[StrictBool] = Field(default=None, description="True if device is currently activated, otherwise false.")
-    on: Optional[StrictBool] = Field(default=None, description="True if output is on")
-    walktest: Optional[DeviceWalktest] = None
-    bypassed: Optional[StrictBool] = Field(default=None, description="True if device is currently bypassed, otherwise false")
-    activated: Optional[StrictBool] = Field(default=None, description="True if device is currently activated, otherwise false.")
-    user_id: Optional[StrictStr] = Field(default=None, description="The user ID of the user that is currently logged into the Keypad. In case no user is logged in, the Empty string “” will be set. Thus, a client that is subscribed for events for a Keypad will receive a state change event including timestamp when a user logs in or off.  ", alias="userID")
-    locked: Optional[StrictBool] = Field(default=None, description="True if arming device is locked (resulting in the door being locked)")
-    update: Optional[DeviceUpdate] = None
-    usable: Optional[StrictBool] = Field(default=None, description="True if the arming device can be used to arm/disarm the area")
+    type: List[StrictStr] = Field(..., description="Fixed type identifier", alias="@type")
+    var_self: StrictStr = Field(..., description="Link to the current resource", alias="@self")
+    op_state: DeviceOpState = Field(..., alias="opState")
+    incs: List[StrictStr] = Field(..., description="A list of incidents that relate to this device. In case the opState is MALFUNCTION the incident will give more detailed information about the error condition the device is in.")
+    enabled: StrictBool = Field(..., description="True if device is currently enabled, otherwise false.")
+    active: StrictBool = Field(..., description="True if device is currently activated, otherwise false.")
+    on: StrictBool = Field(..., description="True if output is on")
+    walktest: DeviceWalktest = Field(..., description="Walktest information for the device")
+    bypassed: StrictBool = Field(..., description="True if device is currently bypassed, otherwise false")
+    activated: StrictBool = Field(..., description="True if device is currently activated, otherwise false.")
+    user_id: StrictStr = Field(..., description="The user ID of the user that is currently logged into the Keypad. In case no user is logged in, the Empty string “” will be set. Thus, a client that is subscribed for events for a Keypad will receive a state change event including timestamp when a user logs in or off.  ", alias="userID")
+    locked: StrictBool = Field(..., description="True if arming device is locked (resulting in the door being locked)")
+    update: DeviceUpdate = Field(..., description="Update information for the device")
+    usable: StrictBool = Field(..., description="True if the arming device can be used to arm/disarm the area")
     __properties: ClassVar[List[str]] = ["@type", "@self", "opState", "incs", "enabled", "active", "on", "walktest", "bypassed", "activated", "userID", "locked", "update", "usable"]
 
     model_config = ConfigDict(
@@ -63,7 +63,7 @@ class Device(BaseModel):
         return json.dumps(self.to_dict())
 
     @classmethod
-    def from_json(cls, json_str: str) -> Optional[Self]:
+    def from_json(cls, json_str: str) -> Self:
         """Create an instance of Device from a JSON string"""
         return cls.from_dict(json.loads(json_str))
 
@@ -88,10 +88,10 @@ class Device(BaseModel):
         return _dict
 
     @classmethod
-    def from_dict(cls, obj: Optional[Dict[str, Any]]) -> Optional[Self]:
+    def from_dict(cls, obj: Dict[str, Any]) -> Self:
         """Create an instance of Device from a dict"""
         if obj is None:
-            return None
+            raise ValueError("Cannot create Device from None")
 
         if not isinstance(obj, dict):
             return cls.model_validate(obj)

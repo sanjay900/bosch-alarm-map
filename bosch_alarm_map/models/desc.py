@@ -28,15 +28,15 @@ class Desc(BaseModel):
     """
     Desc
     """ # noqa: E501
-    type: Optional[List[StrictStr]] = Field(default=None, description="Fixed type identifier", alias="@type")
-    var_self: Optional[StrictStr] = Field(default=None, description="Link to the current resource", alias="@self")
-    base_url: Optional[StrictStr] = Field(default=None, description="Absolute URL to the REST-API server described by this resource", alias="baseURL")
-    udn: Optional[StrictStr] = Field(default=None, description="Product ID of the MAP panel")
-    friendly_name: Optional[StrictStr] = Field(default=None, description="Short description for the end user, e.g. “Intrusion Panel Room 127”", alias="friendlyName")
-    firmware_version: Optional[StrictStr] = Field(default=None, description="The firmware version running on the MAP panel in format \"Major\".\"Minor\".\"Micro\"", alias="firmwareVersion")
-    model_name: Optional[StrictStr] = Field(default=None, description="Identification of the MAP5000 panel; e.g. MAP5000, MAP5000-S, MAP5000-COM, MAP5000-SC", alias="modelName")
-    profiles: Optional[List[StrictStr]] = Field(default=None, description="It contains one or more device profile Identifiers (e.g. “MAP5000.1.0”, “MAP5000.2.2”).")
-    main_resources: Optional[List[DescMainResourcesInner]] = Field(default=None, description="A list of types and links for all main resources.", alias="mainResources")
+    type: List[StrictStr] = Field(..., description="Fixed type identifier", alias="@type")
+    var_self: StrictStr = Field(..., description="Link to the current resource", alias="@self")
+    base_url: StrictStr = Field(..., description="Absolute URL to the REST-API server described by this resource", alias="baseURL")
+    udn: StrictStr = Field(..., description="Product ID of the MAP panel")
+    friendly_name: StrictStr = Field(..., description="Short description for the end user, e.g. “Intrusion Panel Room 127”", alias="friendlyName")
+    firmware_version: StrictStr = Field(..., description="The firmware version running on the MAP panel in format \"Major\".\"Minor\".\"Micro\"", alias="firmwareVersion")
+    model_name: StrictStr = Field(..., description="Identification of the MAP5000 panel; e.g. MAP5000, MAP5000-S, MAP5000-COM, MAP5000-SC", alias="modelName")
+    profiles: List[StrictStr] = Field(..., description="It contains one or more device profile Identifiers (e.g. “MAP5000.1.0”, “MAP5000.2.2”).")
+    main_resources: List[DescMainResourcesInner] = Field(..., description="A list of types and links for all main resources.", alias="mainResources")
     __properties: ClassVar[List[str]] = ["@type", "@self", "baseURL", "udn", "friendlyName", "firmwareVersion", "modelName", "profiles", "mainResources"]
 
     model_config = ConfigDict(
@@ -56,7 +56,7 @@ class Desc(BaseModel):
         return json.dumps(self.to_dict())
 
     @classmethod
-    def from_json(cls, json_str: str) -> Optional[Self]:
+    def from_json(cls, json_str: str) -> Self:
         """Create an instance of Desc from a JSON string"""
         return cls.from_dict(json.loads(json_str))
 
@@ -88,10 +88,10 @@ class Desc(BaseModel):
         return _dict
 
     @classmethod
-    def from_dict(cls, obj: Optional[Dict[str, Any]]) -> Optional[Self]:
+    def from_dict(cls, obj: Dict[str, Any]) -> Self:
         """Create an instance of Desc from a dict"""
         if obj is None:
-            return None
+            raise ValueError("Cannot create Desc from None")
 
         if not isinstance(obj, dict):
             return cls.model_validate(obj)
