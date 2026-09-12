@@ -51,16 +51,18 @@ class Panel:
         return self.response is not None and not self.response.closed
 
     async def _get(self, path):
+        path = path.removeprefix("/")
         async with self.session.get(
             url=f"{self.host}/{path}", middlewares=(self.digest_auth,)
         ) as resp:
             return await resp.json(content_type=None)
 
     async def _post(self, path, body):
+        path = path.removeprefix("/")
         async with self.session.post(
             url=f"{self.host}/{path}", middlewares=(self.digest_auth,), json=body
         ) as resp:
-            return await resp.json(content_type=None)
+            return json.loads((await resp.text()).replace("\0", ""))
 
     async def describe(self) -> Desc:
         return Desc.from_dict(await self._get("desc"))
@@ -88,29 +90,31 @@ class Panel:
     async def _load_points(self):
         return PointList.from_dict(await self._get("points")).list
 
-    async def arm(self, cmd: ArmCommand, bypassOffNormal: bool, exitDelay: ExitDelay):
-        try:
-            return await self._post(
-                "areas",
-                {
-                    "@cmd": cmd.name,
-                    "bypassOffNormalDevices": bypassOffNormal,
-                    "exitDelay": exitDelay,
-                },
-            )
-        except Exception as e:
-            # TODO: firmware is bugged and returns invalid json
-            pass
+    async def arm(
+        self, cmd: ArmCommand, area: Area, bypassOffNormal: bool, exitDelay: ExitDelay
+    ):
+        return await self._post(
+            area.var_self,
+            {
+                "@cmd": cmd.name,
+                "bypassOffNormalDevices": bypassOffNormal,
+                "exitDelay": exitDelay,
+            },
+        )
+
+    async def set_output_state(self, output: Output, state: bool):
+        return await self._post(
+            output.var_self,
+            {"@cmd": "ON" if state else "OFF"},
+        )
 
     async def _process_event_armed_by_user(self, event: dict):
         areaId: int = event["data"]["areaId"]
-        areaName: str = event["data"]["areaName"]
         self.areas[areaId].armed = True
         self.areas[areaId].status_observer._notify()
 
     async def _process_event_disarmed_by_user(self, event: dict):
         areaId: int = event["data"]["areaId"]
-        areaName: str = event["data"]["areaName"]
         self.areas[areaId].armed = False
         self.areas[areaId].status_observer._notify()
 

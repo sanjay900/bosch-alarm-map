@@ -116,7 +116,7 @@ class Output(BaseModel):
             {
                 "@type": obj.get("@type"),
                 "@self": obj.get("@self"),
-                "name": obj.get("@self tbd"),
+                "name": obj.get("name"),
                 "opState": obj.get("opState"),
                 "enabled": obj.get("enabled"),
                 "incs": obj.get("incs"),

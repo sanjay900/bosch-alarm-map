@@ -38,6 +38,7 @@ class Point(BaseModel):
     var_self: Optional[StrictStr] = Field(
         default=None, description="Link to the current resource", alias="@self"
     )
+    name: Optional[StrictStr] = Field(default=None, description="Name", alias="name")
     op_state: Optional[DeviceOpState] = Field(default=None, alias="opState")
     enabled: Optional[StrictBool] = Field(
         default=None,
@@ -118,6 +119,7 @@ class Point(BaseModel):
             {
                 "@type": obj.get("@type"),
                 "@self": obj.get("@self"),
+                "name": obj.get("name"),
                 "opState": obj.get("opState"),
                 "enabled": obj.get("enabled"),
                 "walktest": obj.get("walktest"),
