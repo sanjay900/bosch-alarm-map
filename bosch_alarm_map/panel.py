@@ -168,12 +168,24 @@ class Panel:
             fields[name.lower()] = name
             if info.alias:
                 fields[info.alias.lower()] = name
-        changed = set()
+        values = {}
         for key, value in evt.items():
             if key.startswith("@"):
                 continue
             name = fields.get(key.lower())
             if name is not None:
+                values[name] = value
+        self._apply_changes(resource, values)
+
+    def _apply_changes(self, resource: Area | Output | Point, values: dict):
+        """Set changed fields on a model in place and notify its observers.
+
+        Models are updated rather than replaced so that observers attached by
+        consumers stay attached.
+        """
+        changed = set()
+        for name, value in values.items():
+            if getattr(resource, name) != value:
                 setattr(resource, name, value)
                 changed.add(name)
         if not changed:
@@ -185,12 +197,35 @@ class Panel:
             if "incs" in changed:
                 resource.alarm_observer._notify()
 
+    async def refresh(self):
+        """Re-read areas, outputs and points and apply any differences.
+
+        Used after the event stream reconnects, to catch changes that
+        happened while it was down.
+        """
+        for loader in (self._load_areas, self._load_outputs, self._load_points):
+            for fresh in await loader():
+                resource = self._resources.get(fresh.var_self)
+                if resource is None:
+                    continue
+                self._apply_changes(
+                    resource,
+                    {name: getattr(fresh, name) for name in type(fresh).model_fields},
+                )
+
+    async def _refresh_after_reconnect(self):
+        try:
+            await self.refresh()
+        except (ClientError, asyncio.TimeoutError, ValueError) as err:
+            _LOGGER.warning("Refresh after reconnect failed: %s", err)
+
     async def subscribe_to_events(self):
         """Keep an event stream open, reconnecting whenever it ends.
 
         The panel closes /subStream on its own after a few minutes, so a
         single subscription is not enough. Runs until cancelled.
         """
+        reconnecting = False
         while True:
             delay = 0.0
             try:
@@ -198,10 +233,12 @@ class Panel:
                     300,
                     50,
                     [SubscriptionProperties(["*"], [SubscriptionEventType.CHANGED])],
+                    refresh=reconnecting,
                 )
             except (ClientError, asyncio.TimeoutError) as err:
                 _LOGGER.warning("Event stream failed, retrying: %s", err)
                 delay = ERROR_BACKOFF
+            reconnecting = True
             self.connection_status_observer._notify()
             # _subscribe's throttle already enforces REQUEST_INTERVAL.
             await asyncio.sleep(delay)
@@ -211,6 +248,7 @@ class Panel:
         lease_time: int,
         buffer_size: int,
         properties: list[SubscriptionProperties],
+        refresh: bool = False,
     ):
         body = {
             "@cmd": "SUBSCRIBE",
@@ -231,20 +269,34 @@ class Panel:
             resp.raise_for_status()
             self.response = resp
             self.connection_status_observer._notify()
-            data = {}
-            async for raw in resp.content:
-                line = raw.decode("utf-8").rstrip("\r\n")
-                if line.startswith(":"):
-                    # comment line
-                    continue
-                if line == "":
-                    if isinstance(data.get("data"), dict):
-                        self._process_event(data["data"])
-                    data = {}
-                    continue
-                if ":" in line:
-                    field, value = line.split(":", 1)
-                    try:
-                        data[field] = json.loads(value.strip())
-                    except json.JSONDecodeError:
-                        data[field] = value.strip()
+            # Refresh only once the stream is open, so nothing that changes
+            # during the refresh is missed.
+            refresh_task = (
+                asyncio.create_task(self._refresh_after_reconnect())
+                if refresh
+                else None
+            )
+            try:
+                await self._read_events(resp)
+            finally:
+                if refresh_task is not None:
+                    refresh_task.cancel()
+
+    async def _read_events(self, resp: ClientResponse):
+        data = {}
+        async for raw in resp.content:
+            line = raw.decode("utf-8").rstrip("\r\n")
+            if line.startswith(":"):
+                # comment line
+                continue
+            if line == "":
+                if isinstance(data.get("data"), dict):
+                    self._process_event(data["data"])
+                data = {}
+                continue
+            if ":" in line:
+                field, value = line.split(":", 1)
+                try:
+                    data[field] = json.loads(value.strip())
+                except json.JSONDecodeError:
+                    data[field] = value.strip()
