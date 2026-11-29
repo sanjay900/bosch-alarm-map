@@ -123,7 +123,7 @@ class Point(BaseModel):
                 "opState": obj.get("opState"),
                 "enabled": obj.get("enabled"),
                 "walktest": obj.get("walktest"),
-                "incs": obj.get("inc"),
+                "incs": obj.get("incs"),
                 "active": obj.get("active"),
             }
         )

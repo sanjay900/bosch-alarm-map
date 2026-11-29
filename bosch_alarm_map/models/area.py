@@ -167,7 +167,7 @@ class Area(BaseModel):
             return cls.model_validate(obj)
         _obj = cls.model_validate(
             {
-                "@type": obj.get("type"),
+                "@type": obj.get("@type"),
                 "@self": obj.get("@self"),
                 "area_name": obj.get("area name"),
                 "armed": obj.get("armed"),
@@ -179,7 +179,7 @@ class Area(BaseModel):
                 "walktest": obj.get("walktest"),
                 "motionDetectorTestActive": obj.get("motionDetectorTestActive"),
                 "chimeModeActive": obj.get("chimeModeActive"),
-                "incs": obj.get("inc"),
+                "incs": obj.get("incs"),
             }
         )
         return _obj

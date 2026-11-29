@@ -119,7 +119,7 @@ class Output(BaseModel):
                 "name": obj.get("name"),
                 "opState": obj.get("opState"),
                 "enabled": obj.get("enabled"),
-                "incs": obj.get("inc"),
+                "incs": obj.get("incs"),
                 "on": obj.get("on"),
             }
         )

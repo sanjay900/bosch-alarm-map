@@ -1,4 +1,14 @@
-from aiohttp import ClientSession, ClientResponse, DigestAuthMiddleware, ClientTimeout
+from aiohttp import (
+    ClientError,
+    ClientSession,
+    ClientResponse,
+    DigestAuthMiddleware,
+    ClientTimeout,
+)
+import asyncio
+import logging
+import time
+from contextlib import asynccontextmanager
 from enum import Enum
 import json
 from dataclasses import dataclass
@@ -33,10 +43,20 @@ class SubscriptionProperties:
     eventType: list[SubscriptionEventType]
 
 
+# The panel requires requests to be serialized, with at least 1 second between
+# the last response and the next request. Back-to-back requests get spurious
+# errors such as 404s.
+REQUEST_INTERVAL = 1.0
+# The panel's API docs require a 60 second pause after error responses.
+ERROR_BACKOFF = 60.0
+
+_LOGGER = logging.getLogger(__name__)
+
+
 class Panel:
     def __init__(self, host, username, password, session: ClientSession):
         self.digest_auth = DigestAuthMiddleware(login=username, password=password)
-        self.host = host
+        self.host = host.rstrip("/")
         self.session = session
         self.modelName = None
         self.areas: dict[int, Area] = {}
@@ -45,22 +65,38 @@ class Panel:
         self.response: ClientResponse | None = None
         self.connection_status_observer = Observable()
         self.description: Desc | None = None
+        self._resources: dict[str, Area | Output | Point] = {}
+        self._request_lock = asyncio.Lock()
+        self._last_response = 0.0
+
+    @asynccontextmanager
+    async def _throttle(self):
+        async with self._request_lock:
+            wait = self._last_response + REQUEST_INTERVAL - time.monotonic()
+            if wait > 0:
+                await asyncio.sleep(wait)
+            try:
+                yield
+            finally:
+                self._last_response = time.monotonic()
 
     def connected(self) -> bool:
         return self.response is not None and not self.response.closed
 
     async def _get(self, path):
         path = path.removeprefix("/")
-        async with self.session.get(
+        async with self._throttle(), self.session.get(
             url=f"{self.host}/{path}", middlewares=(self.digest_auth,)
         ) as resp:
+            resp.raise_for_status()
             return await resp.json(content_type=None)
 
     async def _post(self, path, body):
         path = path.removeprefix("/")
-        async with self.session.post(
+        async with self._throttle(), self.session.post(
             url=f"{self.host}/{path}", middlewares=(self.digest_auth,), json=body
         ) as resp:
+            resp.raise_for_status()
             return json.loads((await resp.text()).replace("\0", ""))
 
     async def describe(self) -> Desc:
@@ -74,6 +110,14 @@ class Panel:
             self.outputs[len(self.outputs) + 1] = output
         for point in await self._load_points():
             self.points[len(self.points) + 1] = point
+        self._resources = {
+            r.var_self: r
+            for r in (
+                *self.areas.values(),
+                *self.outputs.values(),
+                *self.points.values(),
+            )
+        }
 
     async def _load_outputs(self):
         return OutputList.from_dict(await self._get("outputs")).list
@@ -102,20 +146,65 @@ class Panel:
             {"@cmd": "ON" if state else "OFF"},
         )
 
-    async def _process_event_armed_by_user(self, event: dict):
-        areaId: int = event["data"]["areaId"]
-        self.areas[areaId].armed = True
-        self.areas[areaId].status_observer._notify()
+    def _process_event(self, data: dict):
+        """Apply a CHANGED event to the matching area, point or output.
 
-    async def _process_event_disarmed_by_user(self, event: dict):
-        areaId: int = event["data"]["areaId"]
-        self.areas[areaId].armed = False
-        self.areas[areaId].status_observer._notify()
+        Event payloads look like:
+          {"type": "CHANGED", "props": "armed",
+           "evt": {"@type": "IN.area.1", "@self": "/00.01.area.1", "armed": true}}
+        Event names ("Armed By User ", "Zone Alarm", ...) are not used: they are
+        inconsistently formatted and the evt body already says what changed.
+        """
+        evt = data.get("evt")
+        if data.get("type") != "CHANGED" or not isinstance(evt, dict):
+            return
+        resource = self._resources.get(evt.get("@self"))
+        if resource is None:
+            return
+        # Match event keys to model fields by name or alias, ignoring case
+        # (outputs report "ON" while the model field is "on").
+        fields = {}
+        for name, info in type(resource).model_fields.items():
+            fields[name.lower()] = name
+            if info.alias:
+                fields[info.alias.lower()] = name
+        changed = set()
+        for key, value in evt.items():
+            if key.startswith("@"):
+                continue
+            name = fields.get(key.lower())
+            if name is not None:
+                setattr(resource, name, value)
+                changed.add(name)
+        if not changed:
+            return
+        resource.status_observer._notify()
+        if isinstance(resource, Area):
+            if changed & {"ready_to_arm", "ready_to_disarm"}:
+                resource.ready_observer._notify()
+            if "incs" in changed:
+                resource.alarm_observer._notify()
 
     async def subscribe_to_events(self):
-        await self._subscribe(
-            10, 50, [SubscriptionProperties(["*"], [SubscriptionEventType.CREATED])]
-        )
+        """Keep an event stream open, reconnecting whenever it ends.
+
+        The panel closes /subStream on its own after a few minutes, so a
+        single subscription is not enough. Runs until cancelled.
+        """
+        while True:
+            delay = 0.0
+            try:
+                await self._subscribe(
+                    300,
+                    50,
+                    [SubscriptionProperties(["*"], [SubscriptionEventType.CHANGED])],
+                )
+            except (ClientError, asyncio.TimeoutError) as err:
+                _LOGGER.warning("Event stream failed, retrying: %s", err)
+                delay = ERROR_BACKOFF
+            self.connection_status_observer._notify()
+            # _subscribe's throttle already enforces REQUEST_INTERVAL.
+            await asyncio.sleep(delay)
 
     async def _subscribe(
         self,
@@ -125,26 +214,33 @@ class Panel:
     ):
         body = {
             "@cmd": "SUBSCRIBE",
-            "lease_time": lease_time,
-            "buffer_size": buffer_size,
-            "subscriptions": [[dataclasses.asdict(x) for x in properties]],
+            "leaseTime": lease_time,
+            "bufferSize": buffer_size,
+            "subscriptions": [dataclasses.asdict(x) for x in properties],
         }
-        events = {
-            "Armed By User": self._process_event_armed_by_user,
-            "Disarmed By User": self._process_event_disarmed_by_user,
-        }
-        async with self.session.post(
-            url=f"{self.host}/sub",
-            middlewares=(self.digest_auth,),
-            json=body,
-            timeout=ClientTimeout(0),
-        ) as resp:
+        # Only the connect is throttled; once the stream is open, other
+        # requests may run alongside it.
+        async with self._throttle():
+            resp = await self.session.post(
+                url=f"{self.host}/subStream",
+                middlewares=(self.digest_auth,),
+                json=body,
+                timeout=ClientTimeout(total=None, sock_read=None),
+            )
+        async with resp:
+            resp.raise_for_status()
             self.response = resp
+            self.connection_status_observer._notify()
             data = {}
-            async for line in resp.content:
-                line = line.decode("utf-8")
+            async for raw in resp.content:
+                line = raw.decode("utf-8").rstrip("\r\n")
                 if line.startswith(":"):
                     # comment line
+                    continue
+                if line == "":
+                    if isinstance(data.get("data"), dict):
+                        self._process_event(data["data"])
+                    data = {}
                     continue
                 if ":" in line:
                     field, value = line.split(":", 1)
@@ -152,8 +248,3 @@ class Panel:
                         data[field] = json.loads(value.strip())
                     except json.JSONDecodeError:
                         data[field] = value.strip()
-                if line == "\n":
-                    event = data.get("event")
-                    if event in events:
-                        await events[event](data)
-                    data = {}
