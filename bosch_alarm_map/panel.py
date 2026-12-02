@@ -74,15 +74,6 @@ class Panel:
         self._request_lock = asyncio.Lock()
         self._middlewares = (self.digest_auth, self._throttle_middleware)
 
-    # The panel's NetX Duo HTTP server emits a trailing 404 ("NetX HTTP Server
-    # unable to find file: ...") after 200 responses on keep-alive sockets,
-    # which desynchronizes subsequent requests on a pooled connection. Send
-    # Connection: close on normal REST calls so NetX Duo closes the socket and
-    # aiohttp does not pool it. Do NOT send it on /subStream in case NetX Duo's
-    # keep-alive flag is what keeps the SSE socket open after request_notify
-    # returns.
-    _NO_KEEPALIVE_HEADERS = {"Connection": "close"}
-
     async def _throttle_middleware(
         self, request: ClientRequest, handler: ClientHandlerType
     ) -> ClientResponse:
@@ -100,7 +91,8 @@ class Panel:
         finally:
             self._last_response_by_host[self.host] = time.monotonic()
         if resp.status == 401:
-            # Drain the 401 response before DigestAuthMiddleware retries.
+            # Drain the 401 response so its connection returns to the pool
+            # before DigestAuthMiddleware sends the authenticated retry.
             await resp.read()
             self._last_response_by_host[self.host] = time.monotonic()
         return resp
@@ -112,7 +104,6 @@ class Panel:
         path = path.removeprefix("/")
         async with self._request_lock, self.session.get(
             url=f"{self.host}/{path}",
-            headers=self._NO_KEEPALIVE_HEADERS,
             middlewares=self._middlewares,
         ) as resp:
             try:
@@ -125,7 +116,6 @@ class Panel:
         path = path.removeprefix("/")
         async with self._request_lock, self.session.post(
             url=f"{self.host}/{path}",
-            headers=self._NO_KEEPALIVE_HEADERS,
             middlewares=self._middlewares,
             json=body,
         ) as resp:
