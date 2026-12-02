@@ -1,5 +1,7 @@
 from aiohttp import (
     ClientError,
+    ClientHandlerType,
+    ClientRequest,
     ClientSession,
     ClientResponse,
     DigestAuthMiddleware,
@@ -8,7 +10,6 @@ from aiohttp import (
 import asyncio
 import logging
 import time
-from contextlib import asynccontextmanager
 from enum import Enum
 import json
 from dataclasses import dataclass
@@ -43,9 +44,8 @@ class SubscriptionProperties:
     eventType: list[SubscriptionEventType]
 
 
-# The panel requires requests to be serialized, with at least 1 second between
-# the last response and the next request. Back-to-back requests get spurious
-# errors such as 404s.
+# The panel's API docs require requests to be serialized, with at least 1 second
+# between the last response and the next request.
 REQUEST_INTERVAL = 1.0
 # The panel's API docs require a 60 second pause after error responses.
 ERROR_BACKOFF = 60.0
@@ -54,6 +54,11 @@ _LOGGER = logging.getLogger(__name__)
 
 
 class Panel:
+    # Track the last response time per host so back-to-back Panel instances
+    # (e.g. config flow validation followed immediately by setup) still honour
+    # REQUEST_INTERVAL.
+    _last_response_by_host: dict[str, float] = {}
+
     def __init__(self, host, username, password, session: ClientSession):
         self.digest_auth = DigestAuthMiddleware(login=username, password=password)
         self.host = host.rstrip("/")
@@ -67,37 +72,61 @@ class Panel:
         self.description: Desc | None = None
         self._resources: dict[str, Area | Output | Point] = {}
         self._request_lock = asyncio.Lock()
-        self._last_response = 0.0
+        self._middlewares = (self.digest_auth, self._throttle_middleware)
 
-    @asynccontextmanager
-    async def _throttle(self):
-        async with self._request_lock:
-            wait = self._last_response + REQUEST_INTERVAL - time.monotonic()
-            if wait > 0:
-                await asyncio.sleep(wait)
-            try:
-                yield
-            finally:
-                self._last_response = time.monotonic()
+    async def _throttle_middleware(
+        self, request: ClientRequest, handler: ClientHandlerType
+    ) -> ClientResponse:
+        """Serialize wire pacing and disable HTTP keep-alive on panel requests.
+
+        The panel's NetX Duo HTTP server emits a trailing 404 ("NetX HTTP Server
+        unable to find file: ...") after 200 responses on keep-alive sockets,
+        which desynchronizes subsequent requests on a pooled connection. Sending
+        Connection: close makes NetX Duo close the socket after each response
+        and prevents aiohttp from reusing it.
+
+        Placed after DigestAuthMiddleware so the unauthenticated 401 challenge
+        and its authenticated retry are also spaced by REQUEST_INTERVAL.
+        """
+        request.headers["Connection"] = "close"
+        last_response = self._last_response_by_host.get(self.host, 0.0)
+        wait = last_response + REQUEST_INTERVAL - time.monotonic()
+        if wait > 0:
+            await asyncio.sleep(wait)
+        try:
+            resp = await handler(request)
+        finally:
+            self._last_response_by_host[self.host] = time.monotonic()
+        if resp.status == 401:
+            # Drain the 401 response before DigestAuthMiddleware retries.
+            await resp.read()
+            self._last_response_by_host[self.host] = time.monotonic()
+        return resp
 
     def connected(self) -> bool:
         return self.response is not None and not self.response.closed
 
     async def _get(self, path):
         path = path.removeprefix("/")
-        async with self._throttle(), self.session.get(
-            url=f"{self.host}/{path}", middlewares=(self.digest_auth,)
+        async with self._request_lock, self.session.get(
+            url=f"{self.host}/{path}", middlewares=self._middlewares
         ) as resp:
-            resp.raise_for_status()
-            return await resp.json(content_type=None)
+            try:
+                resp.raise_for_status()
+                return await resp.json(content_type=None)
+            finally:
+                self._last_response_by_host[self.host] = time.monotonic()
 
     async def _post(self, path, body):
         path = path.removeprefix("/")
-        async with self._throttle(), self.session.post(
-            url=f"{self.host}/{path}", middlewares=(self.digest_auth,), json=body
+        async with self._request_lock, self.session.post(
+            url=f"{self.host}/{path}", middlewares=self._middlewares, json=body
         ) as resp:
-            resp.raise_for_status()
-            return json.loads((await resp.text()).replace("\0", ""))
+            try:
+                resp.raise_for_status()
+                return json.loads((await resp.text()).replace("\0", ""))
+            finally:
+                self._last_response_by_host[self.host] = time.monotonic()
 
     async def describe(self) -> Desc:
         return Desc.from_dict(await self._get("desc"))
@@ -256,12 +285,12 @@ class Panel:
             "bufferSize": buffer_size,
             "subscriptions": [dataclasses.asdict(x) for x in properties],
         }
-        # Only the connect is throttled; once the stream is open, other
+        # Only the connect is serialized; once the stream is open, other
         # requests may run alongside it.
-        async with self._throttle():
+        async with self._request_lock:
             resp = await self.session.post(
                 url=f"{self.host}/subStream",
-                middlewares=(self.digest_auth,),
+                middlewares=self._middlewares,
                 json=body,
                 timeout=ClientTimeout(total=None, sock_read=None),
             )
