@@ -74,21 +74,23 @@ class Panel:
         self._request_lock = asyncio.Lock()
         self._middlewares = (self.digest_auth, self._throttle_middleware)
 
+    # The panel's NetX Duo HTTP server emits a trailing 404 ("NetX HTTP Server
+    # unable to find file: ...") after 200 responses on keep-alive sockets,
+    # which desynchronizes subsequent requests on a pooled connection. Send
+    # Connection: close on normal REST calls so NetX Duo closes the socket and
+    # aiohttp does not pool it. Do NOT send it on /subStream in case NetX Duo's
+    # keep-alive flag is what keeps the SSE socket open after request_notify
+    # returns.
+    _NO_KEEPALIVE_HEADERS = {"Connection": "close"}
+
     async def _throttle_middleware(
         self, request: ClientRequest, handler: ClientHandlerType
     ) -> ClientResponse:
-        """Serialize wire pacing and disable HTTP keep-alive on panel requests.
-
-        The panel's NetX Duo HTTP server emits a trailing 404 ("NetX HTTP Server
-        unable to find file: ...") after 200 responses on keep-alive sockets,
-        which desynchronizes subsequent requests on a pooled connection. Sending
-        Connection: close makes NetX Duo close the socket after each response
-        and prevents aiohttp from reusing it.
+        """Enforce REQUEST_INTERVAL before every wire request.
 
         Placed after DigestAuthMiddleware so the unauthenticated 401 challenge
         and its authenticated retry are also spaced by REQUEST_INTERVAL.
         """
-        request.headers["Connection"] = "close"
         last_response = self._last_response_by_host.get(self.host, 0.0)
         wait = last_response + REQUEST_INTERVAL - time.monotonic()
         if wait > 0:
@@ -109,7 +111,9 @@ class Panel:
     async def _get(self, path):
         path = path.removeprefix("/")
         async with self._request_lock, self.session.get(
-            url=f"{self.host}/{path}", middlewares=self._middlewares
+            url=f"{self.host}/{path}",
+            headers=self._NO_KEEPALIVE_HEADERS,
+            middlewares=self._middlewares,
         ) as resp:
             try:
                 resp.raise_for_status()
@@ -120,7 +124,10 @@ class Panel:
     async def _post(self, path, body):
         path = path.removeprefix("/")
         async with self._request_lock, self.session.post(
-            url=f"{self.host}/{path}", middlewares=self._middlewares, json=body
+            url=f"{self.host}/{path}",
+            headers=self._NO_KEEPALIVE_HEADERS,
+            middlewares=self._middlewares,
+            json=body,
         ) as resp:
             try:
                 resp.raise_for_status()
@@ -310,6 +317,7 @@ class Panel:
             finally:
                 if refresh_task is not None:
                     refresh_task.cancel()
+                resp.close()
 
     async def _read_events(self, resp: ClientResponse):
         data = {}
