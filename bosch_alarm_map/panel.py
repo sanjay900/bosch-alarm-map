@@ -1,6 +1,7 @@
 from aiohttp import (
     ClientError,
     ClientHandlerType,
+    ClientResponseError,
     ClientRequest,
     ClientSession,
     ClientResponse,
@@ -17,6 +18,7 @@ import dataclasses
 from bosch_alarm_map.models.area_list import AreaList, Area
 from bosch_alarm_map.models.point_list import PointList, Point
 from bosch_alarm_map.models.output_list import OutputList, Output
+from bosch_alarm_map.models.door_list import DoorList, Door
 from bosch_alarm_map.models.desc import Desc
 from bosch_alarm_map.models.devices_list import Device, DevicesList
 from bosch_alarm_map.utils import Observable
@@ -30,6 +32,12 @@ class ArmCommand(str, Enum):
 class ExitDelay(str, Enum):
     EXTENDED = "EXTENDED"
     ZERO = "ZERO"
+
+
+class DoorControl(str, Enum):
+    OPERATE = "operate"  # momentary unlock
+    LOCK = "lock"
+    UNLOCK = "unlock"
 
 
 class SubscriptionEventType(str, Enum):
@@ -67,10 +75,11 @@ class Panel:
         self.areas: dict[int, Area] = {}
         self.points: dict[int, Point] = {}
         self.outputs: dict[int, Output] = {}
+        self.doors: dict[int, Door] = {}
         self.response: ClientResponse | None = None
         self.connection_status_observer = Observable()
         self.description: Desc | None = None
-        self._resources: dict[str, Area | Output | Point] = {}
+        self._resources: dict[str, Area | Output | Point | Door] = {}
         self._request_lock = asyncio.Lock()
         self._middlewares = (self.digest_auth, self._throttle_middleware)
 
@@ -136,12 +145,15 @@ class Panel:
             self.outputs[len(self.outputs) + 1] = output
         for point in await self._load_points():
             self.points[len(self.points) + 1] = point
+        for door in await self._load_doors():
+            self.doors[len(self.doors) + 1] = door
         self._resources = {
             r.var_self: r
             for r in (
                 *self.areas.values(),
                 *self.outputs.values(),
                 *self.points.values(),
+                *self.doors.values(),
             )
         }
 
@@ -153,6 +165,15 @@ class Panel:
 
     async def _load_points(self):
         return PointList.from_dict(await self._get("points")).list
+
+    async def _load_doors(self):
+        # /doors only exists on newer panel firmware.
+        try:
+            return DoorList.from_dict(await self._get("doors")).list
+        except ClientResponseError as err:
+            if err.status == 404:
+                return []
+            raise
 
     async def arm(
         self, cmd: ArmCommand, area: Area, bypassOffNormal: bool, exitDelay: ExitDelay
@@ -172,8 +193,11 @@ class Panel:
             {"@cmd": "ON" if state else "OFF"},
         )
 
+    async def control_door(self, door: Door, control: DoorControl):
+        return await self._post(door.var_self, {"control": control.value})
+
     def _process_event(self, data: dict):
-        """Apply a CHANGED event to the matching area, point or output.
+        """Apply a CHANGED event to the matching area, point, output or door.
 
         Event payloads look like:
           {"type": "CHANGED", "props": "armed",
@@ -203,7 +227,7 @@ class Panel:
                 values[name] = value
         self._apply_changes(resource, values)
 
-    def _apply_changes(self, resource: Area | Output | Point, values: dict):
+    def _apply_changes(self, resource: Area | Output | Point | Door, values: dict):
         """Set changed fields on a model in place and notify its observers.
 
         Models are updated rather than replaced so that observers attached by
@@ -224,12 +248,17 @@ class Panel:
                 resource.alarm_observer._notify()
 
     async def refresh(self):
-        """Re-read areas, outputs and points and apply any differences.
+        """Re-read areas, outputs, points and doors and apply any differences.
 
         Used after the event stream reconnects, to catch changes that
         happened while it was down.
         """
-        for loader in (self._load_areas, self._load_outputs, self._load_points):
+        for loader in (
+            self._load_areas,
+            self._load_outputs,
+            self._load_points,
+            self._load_doors,
+        ):
             for fresh in await loader():
                 resource = self._resources.get(fresh.var_self)
                 if resource is None:
